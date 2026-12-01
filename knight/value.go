@@ -17,7 +17,6 @@ package knight
 // messages for the end-user a bit cleaner.
 //
 // [1] Technically the `BLOCK` function allows access to these for Knight code, but compliant
-//
 //	Knight programs won't access them.
 type Value interface {
 	// Dump writes a debugging representation of the value to stdout.
