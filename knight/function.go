@@ -370,8 +370,6 @@ func quit(args []Value) (Value, error) {
 		return nil, err
 	}
 
-	_ = os.Stdout.Sync() // ignore any problems that arise when flushing stdout
-
 	os.Exit(exitStatus)
 	panic("<unreachable>") // Go isn't powerful enough to recognize os.Exit never returns.
 }
