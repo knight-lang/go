@@ -23,7 +23,7 @@ func (s String) Dump() {
 	fmt.Printf("%q", s)
 }
 
-// Execute simply returns the Stirng unchanged.
+// Execute simply returns the String unchanged.
 func (s String) Execute() (Value, error) {
 	return s, nil
 }
@@ -55,7 +55,7 @@ func (s String) ToString() (string, error) {
 	return string(s), nil
 }
 
-// ToSlice returns a list of all the runes within string.
+// ToSlice returns a list of all the runes within the string.
 func (s String) ToSlice() ([]Value, error) {
 	list := make([]Value, utf8.RuneCountInString(string(s)))
 

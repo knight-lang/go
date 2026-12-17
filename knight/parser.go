@@ -7,11 +7,17 @@ import (
 	"unicode"
 )
 
-// EndOfInput indicates that Parser.ParseNextValue was called when the input source was empty.
-//
-// This is a user error: They either provided a program which was exclusively whitespace/comments,
-// or didn't provide enough arguments to a function (eg `DUMP + 1`).
-var EndOfInput = errors.New("source was empty")
+var (
+	// EndOfInput indicates that Parser.NextValue was called when the input source was empty.
+	//
+	// This is a user error: They either provided a program which was exclusively whitespace/comments,
+	// or didn't provide enough arguments to a function (eg `DUMP + 1`).
+	EndOfInput = errors.New("source was empty")
+
+	// UnclosedEndingParen indicates that Parser.NextValue was called, and an unrequited `)` was
+	// found in the source code.
+	UnclosedEndingParen = errors.New("unclosed ending brace")
+)
 
 // Parser is used to construct Values from source code.
 //
@@ -85,7 +91,7 @@ func (p *Parser) TakeWhile(condition func(rune) bool) string {
 	return string(p.source[start:p.index])
 }
 
-// Functions used within ParseNextValue as arguments to TakeWhile.
+// Functions used within NextValue as arguments to TakeWhile.
 func isntNewLine(r rune) bool             { return r != '\n' }
 func isDigit(r rune) bool                 { return '0' <= r && r <= '9' }
 func isVariableStart(r rune) bool         { return unicode.IsLower(r) || r == '_' }
@@ -93,9 +99,9 @@ func isVariableBody(r rune) bool          { return isVariableStart(r) || unicode
 func isWordFunctionCharacter(r rune) bool { return unicode.IsUpper(r) || r == '_' }
 func isWhitespace(r rune) bool            { return unicode.IsSpace(r) }
 
-// ParseNextValue returns the next Value in the source code. EndOfInput is returned if there's no
+// NextValue returns the next Value in the source code. EndOfInput is returned if there's no
 // Values left. Syntax errors (such as missing an ending quote) are also returned.
-func (p *Parser) ParseNextValue() (Value, error) {
+func (p *Parser) NextValue() (Value, error) {
 	// If we're at the end, return the EndOfInput error.
 	if p.IsAtEnd() {
 		return nil, EndOfInput
@@ -117,13 +123,13 @@ func (p *Parser) ParseNextValue() (Value, error) {
 	// doing that extension (like this one), they may safely be ignored)
 	if isWhitespace(c) || c == '(' || c == ')' {
 		p.Advance()
-		return p.ParseNextValue()
+		return p.NextValue()
 	}
 
 	// Comment, delete it and parse again.
 	if c == '#' {
 		_ = p.TakeWhile(isntNewLine) // ignore the comment line that was parsed
-		return p.ParseNextValue()
+		return p.NextValue()
 	}
 
 	// Integers
@@ -183,7 +189,7 @@ func (p *Parser) ParseNextValue() (Value, error) {
 	for i := 0; i < function.arity; i++ {
 		var err error
 
-		arguments[i], err = p.ParseNextValue()
+		arguments[i], err = p.NextValue()
 		if err != nil {
 			// Special case: If the error was EndOfInput, provide a better error message.
 			if err == EndOfInput {

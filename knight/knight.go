@@ -9,7 +9,7 @@ import (
 func Evaluate(source string) (Value, error) {
 	parser := NewParser(source)
 
-	value, err := parser.ParseNextValue()
+	value, err := parser.NextValue()
 	if err != nil {
 		return nil, fmt.Errorf("parse error: %v", err)
 	}
