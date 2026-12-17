@@ -115,37 +115,35 @@ func (p *Parser) NextValue() (Value, error) {
 	// The starting index of this expression. Used in some syntax error messages.
 	startIndex := p.index
 
+	switch {
+
 	// Whitespace, delete it and parse again.
 	//
 	// Note: The parenthesis are also included here because they may safely be ignored and considered
 	// whitespace by implementations. (There's an optional extension where implementations *can* give
 	// syntax errors on unbalanced parenthesis if they want. However, for implementations that aren't
 	// doing that extension (like this one), they may safely be ignored)
-	if isWhitespace(c) || c == '(' || c == ')' {
+	case isWhitespace(c) || c == '(' || c == ')':
 		p.Advance()
 		return p.NextValue()
-	}
 
 	// Comment, delete it and parse again.
-	if c == '#' {
+	case c == '#':
 		_ = p.TakeWhile(isntNewLine) // ignore the comment line that was parsed
 		return p.NextValue()
-	}
 
 	// Integers
-	if isDigit(c) {
+	case isDigit(c):
 		// (Note: we ignore the error case, because `p.TakeWhile` will always return digits)
 		integer, _ := strconv.Atoi(p.TakeWhile(isDigit))
 		return Integer(integer), nil
-	}
 
 	// Variables
-	if isVariableStart(c) {
+	case isVariableStart(c):
 		return NewVariable(p.TakeWhile(isVariableBody)), nil
-	}
 
 	// Strings
-	if c == '\'' || c == '"' {
+	case c == '\'', c == '"':
 		p.Advance() // Consume the starting quote.
 		quote := c  // Save `c` in a variable with a more descriptive name.
 
@@ -160,46 +158,45 @@ func (p *Parser) NextValue() (Value, error) {
 		// Consume the ending quote, and return the contents of the string.
 		p.Advance()
 		return String(contents), nil
-	}
 
-	//
 	// Everything else is a function, or invalid (which we check for below).
-	//
+	default:
 
-	// Delete the function name out of the input stream
-	if isWordFunctionCharacter(c) {
-		_ = p.TakeWhile(isWordFunctionCharacter) // ignore the remainder of the word function
-	} else {
-		p.Advance()
-	}
-
-	// Get the function definition; If it doesn't exist, then we've been given an invalid token.
-	// (Note: `KnownFunctoins` is declared within `function.go`.)
-	function, ok := KnownFunctions[c]
-	if !ok {
-		return nil, fmt.Errorf("[line %d] unknown token start: %c", p.linenoAt(startIndex), c)
-	}
-
-	// Create a slice with enough room to store all the arguments.
-	arguments := make([]Value, function.arity)
-
-	// Parse each argument to the function, returning any errors that might occur. As a special case,
-	// we handle EndOfInput errors directly, which allows us to provide a better error message when
-	// arguments to a function are missing.
-	for i := 0; i < function.arity; i++ {
-		var err error
-
-		arguments[i], err = p.NextValue()
-		if err != nil {
-			// Special case: If the error was EndOfInput, provide a better error message.
-			if err == EndOfInput {
-				err = fmt.Errorf("[line %d] missing argument %d for function %q",
-					p.linenoAt(startIndex), i+1, function.name)
-			}
-
-			return nil, err
+		// Delete the function name out of the input stream
+		if isWordFunctionCharacter(c) {
+			_ = p.TakeWhile(isWordFunctionCharacter) // ignore the remainder of the word function
+		} else {
+			p.Advance()
 		}
-	}
 
-	return NewFnCall(function, arguments), nil
+		// Get the function definition; If it doesn't exist, then we've been given an invalid token.
+		// (Note: `KnownFunctoins` is declared within `function.go`.)
+		function, ok := KnownFunctions[c]
+		if !ok {
+			return nil, fmt.Errorf("[line %d] unknown token start: %c", p.linenoAt(startIndex), c)
+		}
+
+		// Create a slice with enough room to store all the arguments.
+		arguments := make([]Value, function.arity)
+
+		// Parse each argument to the function, returning any errors that might occur. As a special case,
+		// we handle EndOfInput errors directly, which allows us to provide a better error message when
+		// arguments to a function are missing.
+		for i := 0; i < function.arity; i++ {
+			var err error
+
+			arguments[i], err = p.NextValue()
+			if err != nil {
+				// Special case: If the error was EndOfInput, provide a better error message.
+				if err == EndOfInput {
+					err = fmt.Errorf("[line %d] missing argument %d for function %q",
+						p.linenoAt(startIndex), i+1, function.name)
+				}
+
+				return nil, err
+			}
+		}
+
+		return NewFnCall(function, arguments), nil
+	}
 }
