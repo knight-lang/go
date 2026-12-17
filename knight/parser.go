@@ -16,7 +16,7 @@ var (
 
 	// UnclosedEndingParen indicates that Parser.NextValue was called, and an unrequited `)` was
 	// found in the source code.
-	UnclosedEndingParen = errors.New("unclosed ending brace")
+	UnclosedEndingParen = errors.New("unclosed ending `)`")
 )
 
 // Parser is used to construct Values from source code.
@@ -92,7 +92,6 @@ func (p *Parser) TakeWhile(condition func(rune) bool) string {
 }
 
 // Functions used within NextValue as arguments to TakeWhile.
-func isntNewLine(r rune) bool             { return r != '\n' }
 func isDigit(r rune) bool                 { return '0' <= r && r <= '9' }
 func isVariableStart(r rune) bool         { return unicode.IsLower(r) || r == '_' }
 func isVariableBody(r rune) bool          { return isVariableStart(r) || unicode.IsNumber(r) }
@@ -116,21 +115,53 @@ func (p *Parser) NextValue() (Value, error) {
 	startIndex := p.index
 
 	switch {
-
 	// Whitespace, delete it and parse again.
 	//
-	// Note: The parenthesis are also included here because they may safely be ignored and considered
-	// whitespace by implementations. (There's an optional extension where implementations *can* give
-	// syntax errors on unbalanced parenthesis if they want. However, for implementations that aren't
-	// doing that extension (like this one), they may safely be ignored)
-	case isWhitespace(c) || c == '(' || c == ')':
+	// Note: The some implementations also consider parenthesis to be whitespace, as the Knight specs
+	// explicitly allow for that---valid Knight programs must ensure that `(...)` surrounds exactly
+	// one expression, and thus implementations are free to treat them as whitespace. However, as an
+	// extension this implementation checks for unbalanced `(...)` and returns an error, so we only
+	// check for actual whitespace here.
+	case isWhitespace(c):
 		p.Advance()
 		return p.NextValue()
 
 	// Comment, delete it and parse again.
 	case c == '#':
-		_ = p.TakeWhile(isntNewLine) // ignore the comment line that was parsed
+		_ = p.TakeWhile(func(r rune) bool { return r != '\n' }) // ignore the comment line that was parsed
 		return p.NextValue()
+
+	// Handle `( ... )` nestings. This is an extension that implementations aren't required to
+	// support, but we do it because it makes debugging Knight programs easier.
+	case c == '(':
+		p.Advance()
+
+		// First, parse the value that should be contained within `( ... )`
+		value, err := p.NextValue()
+		if err != nil {
+			return nil, err
+		}
+
+		// Next, try to parse again. If the `( ... )` was correctly written, it should return
+		// an UnclosedEndingParen error, in which case we return the value we parsed earlier.
+		_, err = p.NextValue()
+
+		// We use `errors.Is` instead of `==` because it walks the error tree, and the actual error
+		// contains the line number.
+		if errors.Is(err, UnclosedEndingParen) {
+			return value, nil
+		}
+
+		// No error means there were multiple expressions present
+		if err == nil {
+			err = fmt.Errorf("[line %d] unbalanced '(' encountered", p.linenoAt(startIndex))
+		}
+		return nil, err
+
+	// Any `)` is considered an error---note that the `(` case parses the error specially.
+	case c == ')':
+		p.Advance()
+		return nil, fmt.Errorf("[line %d] %w", p.linenoAt(startIndex), UnclosedEndingParen)
 
 	// Integers
 	case isDigit(c):

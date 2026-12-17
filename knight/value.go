@@ -16,7 +16,7 @@ package knight
 // cases (`panic`, use a default, return an error, etc). I chose the `error` route to make error
 // messages for the end-user a bit cleaner.
 //
-// [1] Technically the `BLOCK` function allows access to these for Knight code, but compliant
+// [1]: Technically the `BLOCK` function allows access to these for Knight code, but compliant
 //	Knight programs won't access them.
 type Value interface {
 	// Dump writes a debugging representation of the value to stdout.

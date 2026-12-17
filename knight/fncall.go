@@ -20,8 +20,8 @@ var _ Value = &FnCall{}
 // equal to the arity of the function.
 func NewFnCall(function *Function, arguments []Value) *FnCall {
 	if function.arity != len(arguments) {
-		panic(fmt.Sprint("<INTERNAL BUG> function arity mismatch: expected",
-			function.arity, "got", len(arguments)))
+		panic(fmt.Sprint("<INTERNAL BUG> function arity mismatch: expected ",
+			function.arity, " got ", len(arguments)))
 	}
 
 	return &FnCall{function: function, arguments: arguments}
