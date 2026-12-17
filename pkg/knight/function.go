@@ -328,6 +328,12 @@ func block(args []Value) (Value, error) {
 // call executes its argument, and then returns the result of executing _that_ value. This allows us
 // to defer execution of `BLOCK`s until later on.
 //
+// ## Extension
+// As an extension, this implementation also supports passing additional arguments to `CALL`s via
+// braces after the block (eg `CALL add { 3 (* 4 5) }`). These additional arguments are assigned to
+// the variables `_1`, `_2`, ..., and the variable `_args` is assigned to all arguments. After
+// the function call returns, those variables are restored to what they were previously.
+//
 // ## Examples
 //
 //	; = double BLOCK * x 2
@@ -349,6 +355,38 @@ func call(args []Value) (Value, error) {
 		return nil, err
 	}
 
+	// If, as an extension, arguments to the block were supplied (via `{...}`), then handle those
+	if len(args) > 1 {
+		arguments := make([]Value, len(args) - 1)
+
+		// Iterate over every argument, and assign the `_1` variables to them, as well as deferring
+		// the restoration of their old values.
+		for i, arg := range args[1:] {
+			variable := NewVariable(fmt.Sprint("_", i + 1))
+			oldValue := variable.value
+
+			newValue, err := arg.Execute()
+			if err != nil {
+				return nil, err
+			}
+
+			// Defers are all run at the end of a function, regardless of how the function returned,
+			// and can be "stacked" inside a loop. Thus, when the function returns, _all_ old variables
+			// are restored.
+			defer func(){ variable.value = oldValue }()
+			variable.Assign(newValue)
+			arguments[i] = newValue
+		}
+
+		// Construct the `_args` variable now
+		argsVariable := NewVariable("_args")
+		oldArgsValue := argsVariable.value
+		defer func(){ argsVariable.value = oldArgsValue }()
+		argsVariable.Assign(List(arguments))
+	}
+
+	// Now execute the block again. If any additional arguments were supplied, they'll be visible
+	// to the block.
 	return block.Execute()
 }
 

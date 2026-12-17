@@ -16,7 +16,12 @@ var (
 
 	// UnclosedEndingParen indicates that Parser.NextValue was called, and an unrequited `)` was
 	// found in the source code.
-	UnclosedEndingParen = errors.New("unclosed ending `)`")
+	UnclosedEndingParen = errors.New("unclosed ending ')'")
+
+	// UnrecognizedCharcater is returned when a character appears in a file that this implementation
+	// doesn't know how to handle (such as `Y`, which this implementation doesn't provide an
+	// extension for.)
+	UnrecognizedCharcater = errors.New("unrecognized character encountered")
 )
 
 // Parser is used to construct Values from source code.
@@ -48,7 +53,7 @@ func (p *Parser) IsAtEnd() bool {
 
 // linenoAt returns the line number at the given index. It's used in syntax error messages.
 func (p *Parser) linenoAt(index int) int {
-	lineno := 0
+	lineno := 1
 
 	for i := 0; i < index; i++ {
 		if p.source[i] == '\n' {
@@ -98,6 +103,11 @@ func isVariableBody(r rune) bool          { return isVariableStart(r) || unicode
 func isWordFunctionCharacter(r rune) bool { return unicode.IsUpper(r) || r == '_' }
 func isWhitespace(r rune) bool            { return unicode.IsSpace(r) }
 
+// Error returns a new `error` with a line number prefixed.
+func (p *Parser) Error(startIndex int, format string, a ...any) error {
+	return fmt.Errorf("[line %d] " + format, append([]any{p.linenoAt(startIndex)}, a...)...)
+}
+
 // NextValue returns the next Value in the source code. EndOfInput is returned if there's no
 // Values left. Syntax errors (such as missing an ending quote) are also returned.
 func (p *Parser) NextValue() (Value, error) {
@@ -123,12 +133,12 @@ func (p *Parser) NextValue() (Value, error) {
 	// extension this implementation checks for unbalanced `(...)` and returns an error, so we only
 	// check for actual whitespace here.
 	case isWhitespace(c):
-		p.Advance()
+		_ = p.TakeWhile(isWhitespace) // ignore the whitespace that was parsed
 		return p.NextValue()
 
 	// Comment, delete it and parse again.
 	case c == '#':
-		_ = p.TakeWhile(func(r rune) bool { return r != '\n' }) // ignore the comment line that was parsed
+		_ = p.TakeWhile(func(r rune) bool { return r != '\n' }) // drop the comment ilne
 		return p.NextValue()
 
 	// Handle `( ... )` nestings. This is an extension that implementations aren't required to
@@ -141,7 +151,7 @@ func (p *Parser) NextValue() (Value, error) {
 
 		// Unclosed paren means an empty `()` occurred
 		if errors.Is(err, UnclosedEndingParen) {
-			return nil, fmt.Errorf("[line %d] empty '()' encountered", p.linenoAt(startIndex))
+			return nil, p.Error(startIndex, "empty '()' encountered")
 		}
 
 		// Any other error is just returned upward.
@@ -162,14 +172,14 @@ func (p *Parser) NextValue() (Value, error) {
 		// No error means there were multiple expressions present, and EndOfInput means that no
 		// expressions were present.
 		if err == nil || err == EndOfInput {
-			err = fmt.Errorf("[line %d] unbalanced '(' encountered", p.linenoAt(startIndex))
+			err = p.Error(startIndex, "unbalanced '(' encountered")
 		}
 		return nil, err
 
 	// Any `)` is considered an error---note that the `(` case parses the error specially.
 	case c == ')':
 		p.Advance()
-		return nil, fmt.Errorf("[line %d] %w", p.linenoAt(startIndex), UnclosedEndingParen)
+		return nil, p.Error(startIndex, "%w", UnclosedEndingParen)
 
 	// Integers
 	case isDigit(c):
@@ -191,7 +201,7 @@ func (p *Parser) NextValue() (Value, error) {
 
 		// If we reached end of file, that means we never found the ending quote.
 		if p.IsAtEnd() {
-			return nil, fmt.Errorf("[line %d] unterminated %q string", p.linenoAt(startIndex), quote)
+			return nil, p.Error(startIndex, "unterminated %q string", quote)
 		}
 
 		// Consume the ending quote, and return the contents of the string.
@@ -200,21 +210,18 @@ func (p *Parser) NextValue() (Value, error) {
 
 	// Everything else is a function, or invalid (which we check for below).
 	default:
-		var fnName string
+		// Get the function definition; If it doesn't exist, then we've been given an invalid,
+		// and we return an error. token. (Note: `KnownFunctions` is declared within `function.go`.)
+		function, ok := KnownFunctions[c]
+		if !ok {
+			return nil, p.Error(startIndex, "%w: %q", UnrecognizedCharcater, c)
+		}
 
 		// Delete the function name out of the input stream
 		if isWordFunctionCharacter(c) {
-			fnName = p.TakeWhile(isWordFunctionCharacter) // ignore the remainder of the word function
+			_ = p.TakeWhile(isWordFunctionCharacter) // ignore the remainder of the word function
 		} else {
-			fnName = string(c)
 			p.Advance()
-		}
-
-		// Get the function definition; If it doesn't exist, then we've been given an invalid token.
-		// (Note: `KnownFunctoins` is declared within `function.go`.)
-		function, ok := KnownFunctions[c]
-		if !ok {
-			return nil, fmt.Errorf("[line %d] unknown function name: %q", p.linenoAt(startIndex), fnName)
 		}
 
 		// Create a slice with enough room to store all the arguments.
@@ -230,11 +237,51 @@ func (p *Parser) NextValue() (Value, error) {
 			if err != nil {
 				// Special case: If the error was EndOfInput, provide a better error message.
 				if err == EndOfInput {
-					err = fmt.Errorf("[line %d] missing argument %d for function %q",
-						p.linenoAt(startIndex), i+1, function.name)
+					err = p.Error(startIndex, "missing argument %d for function %q", i+1, function.name)
 				}
 
 				return nil, err
+			}
+		}
+
+		// As an extension, `CALL` can actually accept additional arguments after the function to call
+		// if they're surrounded by `{ ... }` (e.g. `CALL add { 1 2 }`)
+		if c == 'C' {
+			// Intentionally only permit whitespace between the argument to `CALL` and the potential
+			// opening `{`. This is both to simplify parsing, and also to prevent a potential
+			// problem where `CALL foo #new things\n{1 2}` doesn't do what's expected.
+			_ = p.TakeWhile(isWhitespace)
+
+			if !p.IsAtEnd() && p.Peek() == '{' {
+				p.Advance()
+
+				// Loop until we find the closing `}`
+				for {
+					// Parse the next value out
+					value, err := p.NextValue()
+
+					// If we hit EOF, that means no closing `}` was found.
+					if err == EndOfInput {
+						return nil, p.Error(startIndex, "no closing '}' found")
+					}
+
+					// If it was an unknown character, check to see if it was `}`. If it is, then we've
+					// reached the end of the list
+					if errors.Is(err, UnrecognizedCharcater) && p.Peek() == '}' {
+						p.Advance()
+						break
+					}
+
+					// Any other error is returned
+					if err != nil {
+						return nil, err
+					}
+
+					// Since there's no error, add it to the list of arguments to the `CALL` function
+					arguments = append(arguments, value)
+				}
+
+				// Nothing more to do here, since the arguments are passed to `NewFnCall` like normal.
 			}
 		}
 

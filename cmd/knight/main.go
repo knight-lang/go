@@ -17,12 +17,12 @@ func printAndExit(fmtStr string, rest ...any) {
 
 // usage prints the usage and exits.
 func usage() {
-	printAndExit("usage: %s (-e 'expr' | -f file)", os.Args[0])
+	printAndExit("usage: %s (-e 'expr' | -f file) ...", os.Args[0])
 }
 
 func main() {
 	// We expect exactly three arguments: The program name, `-e`/`-f`, and the expression/filename.
-	if len(os.Args) != 3 {
+	if len(os.Args) < 3 {
 		usage()
 	}
 
@@ -48,7 +48,7 @@ func main() {
 	}
 
 	// Run the program; if there's a problem, print out the error and abort.
-	if _, err := knight.Evaluate(program); err != nil {
+	if _, err := knight.ExecuteProgram(program, os.Args[3:]); err != nil {
 		printAndExit("%s", err)
 	}
 }

@@ -18,8 +18,10 @@ var _ Value = &FnCall{}
 
 // NewFnCall constructs a new FnCall. It'll panic if the amount of arguments given isn't
 // equal to the arity of the function.
+//
+// As `CALL` can take a variable amount of arguments (as an extension), it must have at least one.
 func NewFnCall(function *Function, arguments []Value) *FnCall {
-	if function.arity != len(arguments) {
+	if function.arity != len(arguments) && !(function.name == "CALL" && len(arguments) != 0) {
 		panic(fmt.Sprint("<INTERNAL BUG> function arity mismatch: expected ",
 			function.arity, " got ", len(arguments)))
 	}

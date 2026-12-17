@@ -13,6 +13,17 @@ import (
 // colon-separated), and can be prepended to via `PrependUsePath`.
 var usePaths []string
 
+// ExecuteProgram is like `Evaluate`, except that as an extension, it supports passing in an `argv`
+// value, which is assigned to the `_argv` variable in Knight.
+func ExecuteProgram(source string, argv []string) (Value, error) {
+	argvList := make([]Value, len(argv))
+	for i, arg := range argv {
+		argvList[i] = String(arg)
+	}
+	NewVariable("_argv").Assign(List(argvList))
+	return Evaluate(source)
+}
+
 // Evaluate parses source as Knight code, and then executes it. Any errors that occur when parsing
 // or executing the code are returned.
 func Evaluate(source string) (Value, error) {
