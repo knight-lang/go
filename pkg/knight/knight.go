@@ -32,7 +32,7 @@ func Evaluate(source string) (Value, error) {
 }
 
 // Adds a directory to the list of directories that `USE` searches when trying to load files.
-func PrependUsePath(path string)  {
+func PrependUsePath(path string) {
 	usePaths = append([]string{path}, usePaths...)
 }
 
@@ -42,4 +42,3 @@ func init() {
 		usePaths = strings.Split(knightLib, ":")
 	}
 }
-

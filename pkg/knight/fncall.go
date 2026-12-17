@@ -34,7 +34,7 @@ func (a *FnCall) Execute() (Value, error) {
 
 // Dump writes a debugging representation of the function call to stdout.
 func (a *FnCall) Dump() {
-	fmt.Printf("FnCall(%c", a.function.name)
+	fmt.Printf("FnCall(%s", a.function.name)
 
 	for _, arg := range a.arguments {
 		fmt.Print(", ")
