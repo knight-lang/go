@@ -5,7 +5,7 @@ import (
 	"io/ioutil"
 	"os"
 
-	"github.com/knight-lang/go/knight"
+	"github.com/knight-lang/go/pkg/knight"
 )
 
 // printAndExit prints out a format string and then exits with a nonzero exit status.

@@ -1,1 +1,3 @@
-go
+# Ignore knight executable, but not knight source files
+knight
+!knight/
