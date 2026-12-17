@@ -2,8 +2,8 @@ package main
 
 import (
 	"fmt"
-	"io/ioutil"
 	"os"
+	"path"
 
 	"github.com/knight-lang/go/pkg/knight"
 )
@@ -26,20 +26,25 @@ func main() {
 		usage()
 	}
 
+	flag := os.Args[1]
+	arg := os.Args[2]
+
 	var program string
-	switch os.Args[1] {
+	switch flag {
 	case "-e":
-		program = os.Args[2]
+		program = arg
 
 	case "-f":
-		programBytes, err := ioutil.ReadFile(os.Args[2])
+		knight.PrependUsePath(path.Dir(arg))
+		programBytes, err := os.ReadFile(arg)
 		if err != nil {
 			printAndExit("[FATAL] Couldn't read file contents: %s", err)
 		}
+
 		program = string(programBytes)
 
 	default:
-		usage()
+		printAndExit("unknown flag %q", flag)
 	}
 
 	// Run the program; if there's a problem, print out the error and abort.

@@ -13,3 +13,4 @@ It does, however, provide some extensions that aren't required by the knight spe
 - UTF-8 is fully supported throughout, instead of just the required ASCII-subset that Knight requires
 - Some forms of undefined behaviour are handled by returning `error`s (such as syntax errors, or type errors like `+ TRUE 1`). Not _all_ forms are handled, and things like integer wraparound are just ignored.
 - Parenthesis checking is performed: If `( ... )` is present in a program, this implementation ensures they surround exactly a single expression.
+- The `EVAL`, `` ` ``, and `USE` extension functions are all supported, and the `USE` extension loads from `KNIGHTLIB` by default.

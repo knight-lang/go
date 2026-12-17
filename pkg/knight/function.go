@@ -8,6 +8,7 @@ import (
 	"math/rand"
 	"os"
 	"os/exec"
+	"path"
 	"reflect"
 	"slices"
 	"strings"
@@ -96,6 +97,7 @@ func init() {
 	// circular loop; I moved `system` out here to be consistent)
 	KnownFunctions['E'] = &Function{name: "EVAL", arity: 1, fn: eval}
 	KnownFunctions['`'] = &Function{name: "`", arity: 1, fn: system}
+	KnownFunctions['U'] = &Function{name: "USE", arity: 1, fn: use}
 }
 
 /**************************************************************************************************
@@ -1440,7 +1442,7 @@ func eval(args []Value) (Value, error) {
 //
 // ## Examples
 //
-// DUMP ` "ls" #=> "README.md\ngo\ngo.mod\nknight\nmain.go"
+// DUMP ` "ls" #=> "cmd\ngo.mod\nknight\npkg\nREADME.md"
 func system(args []Value) (Value, error) {
 	// Get the shell script to execute
 	shellCommand, err := executeToString(args[0])
@@ -1471,4 +1473,55 @@ func system(args []Value) (Value, error) {
 
 	// Return the stdout
 	return String(stdout), nil
+}
+
+// use converts its argument to a string, and then loads the file at that location and evaluates it
+// as a Knight program.
+//
+// If given a relative path, `USE` cycles through `usePaths` (cf `knight.go`) and selects the first
+// path that's readable; if none are, it returns an error instead.
+//
+// ## Examples
+//
+// Assuming `/tmp/foo` contains `OUTPUT 34`:
+// USE "/tmp/foo.kn" #=> 34
+//
+// Assuming `/tmp` is in `usePaths`:
+// USE "foo.kn"      #=> 34
+func use(args []Value) (Value, error) {
+	// Get the filename script to execute
+	filePath, err := executeToString(args[0])
+	if err != nil {
+		return nil, err
+	}
+
+	// If it's a relative path, find the first instance in `usePaths` that exists
+	if !path.IsAbs(filePath) {
+		for _, usePath := range usePaths {
+			candidatePath := path.Join(usePath, filePath)
+
+			// Check to make sure it exists and is readable by actually opening it.
+			f, err := os.Open(candidatePath)
+			f.Close()
+
+			// If there was no problem opening it, we've found the candidate!
+			if err == nil {
+				filePath = candidatePath
+				goto found
+			}
+		}
+
+		// We've looped through every path and couldn't find it, that's an error.
+		return nil, fmt.Errorf("relative USE path couldn't be found: %q", filePath)
+	found:
+	}
+
+	// Read the file
+	programBytes, err := os.ReadFile(filePath)
+	if err != nil {
+		return nil, fmt.Errorf("unable to load file %q: %w", filePath, err)
+	}
+
+	// Now execute it like `EVAL`.
+	return Evaluate(string(programBytes))
 }
