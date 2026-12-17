@@ -138,6 +138,13 @@ func (p *Parser) NextValue() (Value, error) {
 
 		// First, parse the value that should be contained within `( ... )`
 		value, err := p.NextValue()
+
+		// Unclosed paren means an empty `()` occurred
+		if errors.Is(err, UnclosedEndingParen) {
+			return nil, fmt.Errorf("[line %d] empty '()' encountered", p.linenoAt(startIndex))
+		}
+
+		// Any other error is just returned upward.
 		if err != nil {
 			return nil, err
 		}
@@ -152,8 +159,9 @@ func (p *Parser) NextValue() (Value, error) {
 			return value, nil
 		}
 
-		// No error means there were multiple expressions present
-		if err == nil {
+		// No error means there were multiple expressions present, and EndOfInput means that no
+		// expressions were present.
+		if err == nil || err == EndOfInput {
 			err = fmt.Errorf("[line %d] unbalanced '(' encountered", p.linenoAt(startIndex))
 		}
 		return nil, err
@@ -192,11 +200,13 @@ func (p *Parser) NextValue() (Value, error) {
 
 	// Everything else is a function, or invalid (which we check for below).
 	default:
+		var fnName string
 
 		// Delete the function name out of the input stream
 		if isWordFunctionCharacter(c) {
-			_ = p.TakeWhile(isWordFunctionCharacter) // ignore the remainder of the word function
+			fnName = p.TakeWhile(isWordFunctionCharacter) // ignore the remainder of the word function
 		} else {
+			fnName = string(c)
 			p.Advance()
 		}
 
@@ -204,7 +214,7 @@ func (p *Parser) NextValue() (Value, error) {
 		// (Note: `KnownFunctoins` is declared within `function.go`.)
 		function, ok := KnownFunctions[c]
 		if !ok {
-			return nil, fmt.Errorf("[line %d] unknown token start: %c", p.linenoAt(startIndex), c)
+			return nil, fmt.Errorf("[line %d] unknown function name: %q", p.linenoAt(startIndex), fnName)
 		}
 
 		// Create a slice with enough room to store all the arguments.
