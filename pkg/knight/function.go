@@ -94,7 +94,7 @@ func init() {
 	rand.Seed(time.Now().UnixNano())
 
 	// Extension functions. (We have to add these here because including `eval` above would be a
-	// circular loop; I moved `system` out here to be consistent)
+	// circular loop; I moved `system` and `use` out here to be consistent)
 	KnownFunctions['E'] = &Function{name: "EVAL", arity: 1, fn: eval}
 	KnownFunctions['`'] = &Function{name: "`", arity: 1, fn: system}
 	KnownFunctions['U'] = &Function{name: "USE", arity: 1, fn: use}
@@ -359,26 +359,29 @@ func call(args []Value) (Value, error) {
 	if len(args) > 1 {
 		arguments := make([]Value, len(args) - 1)
 
-		// Iterate over every argument, and assign the `_1` variables to them, as well as deferring
-		// the restoration of their old values.
+		// Iterate over every additional argument and execute them. We have to execute them all
+		// before we assign any so as to not clobber `_1` & friends mid-execution (e.g. to prevent
+		// something like `CALL foo{ 'aeiou' _1 }` from having `_1` set to `'aeiou'`).
 		for i, arg := range args[1:] {
-			variable := NewVariable(fmt.Sprint("_", i + 1))
-			oldValue := variable.value
-
-			newValue, err := arg.Execute()
+			arguments[i], err = arg.Execute()
 			if err != nil {
 				return nil, err
 			}
+		}
+
+		// Populate the `_1`, `_2`, ... variables
+		for i, value := range arguments {
+			variable := NewVariable(fmt.Sprint("_", i + 1))
+			oldValue := variable.value
 
 			// Defers are all run at the end of a function, regardless of how the function returned,
 			// and can be "stacked" inside a loop. Thus, when the function returns, _all_ old variables
 			// are restored.
 			defer func(){ variable.value = oldValue }()
-			variable.Assign(newValue)
-			arguments[i] = newValue
+			variable.Assign(value)
 		}
 
-		// Construct the `_args` variable now
+		// Construct the `_args` variable
 		argsVariable := NewVariable("_args")
 		oldArgsValue := argsVariable.value
 		defer func(){ argsVariable.value = oldArgsValue }()
