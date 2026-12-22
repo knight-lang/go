@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors" // For those non-gophers, `errors.New` is `fmt.Errorf` when no interpolation is needed.
 	"fmt"
+	"io"
 	"math"
 	"math/rand"
 	"os"
@@ -81,8 +82,8 @@ var (
 		'S': &Function{name: "SET", arity: 4, fn: set},
 	}
 
-	// stdinScanner is used by the `prompt` function to read lines from the standard input.
-	stdinScanner = bufio.NewScanner(os.Stdin)
+	// stdinReader is used by the `prompt` function to read lines from the standard input.
+	stdinReader = bufio.NewReader(os.Stdin)
 )
 
 // Initialize the functions module. This both initializes the random number generator for `random`,
@@ -158,29 +159,27 @@ func random(_ []Value) (Value, error) {
 //
 // ## Examples
 //
-//	DUMP PROMPT <stdin="foo">        #=> "foo"
-//	DUMP PROMPT <stdin="foo\n">      #=> "foo"
-//	DUMP PROMPT <stdin="foo\nbar">   #=> "foo"
-//	DUMP PROMPT <stdin="foo\r\nbar"> #=> "foo"
-//	DUMP PROMPT <stdin="foo\rbar">   #=> "foo\rbar"
-//	DUMP PROMPT <stdin="foo\r">      #=> "foo"
-//	DUMP PROMPT <stdin="">           #=> ""
-//	DUMP ; PROMPT PROMPT <stdin="">  #=> null
+//	DUMP PROMPT <stdin="foo">             #=> "foo"
+//	DUMP PROMPT <stdin="foo\n">           #=> "foo\n"
+//	DUMP PROMPT <stdin="foo\nbar">        #=> "foo\n"
+//	DUMP PROMPT <stdin="foo\r\nbar">      #=> "foo\r\n"
+//	DUMP PROMPT <stdin="foo\rbar">        #=> "foo\rbar"
+//	DUMP PROMPT <stdin="foo\r">           #=> "foo\r"
+//	DUMP PROMPT <stdin="">                #=> "", since we're at EOF
+//	DUMP ; PROMPT PROMPT <stdin="foo\n">  #=> "", also at EOF
 func prompt(_ []Value) (Value, error) {
-	// If there was a problem getting the line, then we're either at the end of the file (which means
-	// we should return Null), or there was some problem like stdin was closed or permission denied.
-	if !stdinScanner.Scan() {
-		// EOF doesn't cause errors; this means there's a problem with stdin, like permission denied.
-		if err := stdinScanner.Err(); err != nil {
-			return nil, fmt.Errorf("unable to 'PROMPT': %v", err)
-		}
+	// Try to read a line from stdin
+	line, err := stdinReader.ReadString('\n')
 
-		// EOF was reached, return null.
-		return Null{}, nil
+	// If there was a problem with reading the line (stdin closed, etc), and it wasn't EOF, then
+	// return that error.
+	if err != nil && err != io.EOF {
+		return nil, err
 	}
 
-	// The line was scanned properly, return it.
-	return String(stdinScanner.Text()), nil
+	// Return the line that was parsed. Upon EOF, what was read up to that point is returned; if
+	// nothing was read, an empty string will be returned.
+	return String(line), nil
 }
 
 /**************************************************************************************************
@@ -513,52 +512,45 @@ func dump(args []Value) (Value, error) {
 	return value, nil
 }
 
-// output writes its argument to stdout and returns null. Normally, a newline is added after its
-// argument, however if the argument ends in a `\`, the backslash is removed and no newline is
-// printed.
+// output executes its argument, then writes it to stdout (bu converting it to a string), and
+// returns the unchanged value. No newline is ever added, so to print a newline, Knight programs
+// need to do something like `OUTPUT ASCII 10` or `OUTPUT "<literal newline>"`.
 //
-// Examples (`␤` represents newline, to make these examples clearer):
+// Any errors with writing to stdout are silently ignored.
 //
-//	OUTPUT 123             #=> 123␤
-//	OUTPUT 'hello'         #=> hello␤
-//	OUTPUT NULL            #=> ␤         (Note: `NULL` coerces to an empty string)
-//	OUTPUT "what\"         #=> what      (notice there's no newline)
-//	OUTPUT +@"a\"          #=> a␤        (trailng `\` was deleted, but the `␤` separator is kept)
-//	OUTPUT "a\␤"           #=> a\␤␤
-//	OUTPUT "a\␤\"          #=> a\␤
+// Examples:
+//
+//	OUTPUT 123             #=> 123
+//	OUTPUT 'hello'         #=> hello
+//	OUTPUT NULL            #=> <nothing>  (Note: `NULL` coerces to an empty string)
+//	OUTPUT + "a" ASCII 10  #=> a<newline>
+//	OUTPUT +@"ab"          #=> a<newline>b
 //
 // ## Undefined Behaviour
 // Types which can't be converted to strings yield an error:
 //
 //	OUTPUT BLOCK foo       #!! error: cant convert to a list
-//
-// Any errors with writing to stdout are silently ignored.
 func output(args []Value) (Value, error) {
-	message, err := executeToString(args[0])
+	// Execute the value; we don't use `executeToString`, as `OUTPUT` must return its argument
+	// before it was converted to a string.
+	value, err := args[0].Execute()
 	if err != nil {
 		return nil, err
 	}
 
-	// Get the last "rune" (go-speak for (ish) a unicode character), so we can compare it against a
-	// backslash to see if the string ends in `\`. (If it does, the Knight specs say it should be
-	// deleted and the normal newline that `OUTPUT` would print would be suppressed.)
-	//
-	// NOTE: `DecodeLastRuneInString` will return `RuneError` if the message is empty. Since we only
-	// compare it against backslash, we don't need explicitly check for `string`'s length.
-	lastChr, idx := utf8.DecodeLastRuneInString(message)
-
-	// Check to see if the last character is a `\`, and if it is, print neither it nor the newline
-	if lastChr == '\\' {
-		fmt.Print(message[:len(message)-idx])
-
-		// Since we're not printing a newline, we flush stdout so that the output is always visible.
-		// (The error is explicitly ignored to be consistent with how `fmt.Print{,ln}` works.)
-		_ = os.Stdout.Sync()
-	} else {
-		fmt.Println(message)
+	// Convert the evaluated argument to a string
+	string, err := value.ToString()
+	if err != nil {
+		return nil, err
 	}
 
-	return Null{}, nil
+	// Write the string, and then flush stdout as the specs require. Any problems that arise are
+	// entirely ignored.
+	fmt.Print(string)
+	os.Stdout.Sync()
+
+	// Return the argument, after it's evaluation but before it was converted to a string.
+	return value, nil
 }
 
 // ascii is the equivalent of `chr()` and `ord()` functions in other languages. An error is returned
@@ -1219,7 +1211,7 @@ func assign(args []Value) (Value, error) {
 //
 // ## Examples
 //
-//	; = i = j 0 : WHILE (> 4 = i + i 1) (OUTPUT i)  #=> 1␤2␤3␤
+//	; = i = j 0 : WHILE (> 4 = i + i 1) (OUTPUT i)  #=> 123
 //	DUMP WHILE FALSE 34                             #=> null
 //	DUMP WHILE FALSE QUIT 34                        #=> null (doesn't run the body)
 //	: WHILE FALSE BLOCK 34                          # (works, `BLOCK` is allowed as the body)
@@ -1503,7 +1495,7 @@ func system(args []Value) (Value, error) {
 		return nil, err
 	}
 
-	// Delete the last `\n`, `\r`, or `\r\n` to be like `PROMPT`.
+	// Delete the last `\n`, `\r`, or `\r\n` as a convenience.
 	if len(stdout) != 0 && stdout[len(stdout)-1] == '\n' {
 		stdout = stdout[:len(stdout)-1]
 	}
