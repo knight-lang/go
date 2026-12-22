@@ -1,5 +1,5 @@
-# Knight v4.0.0a: Go Edition
-This is a [Knight 4.0.0a](https://github.com/knight-lang/knight-lang) implementation in Go. More details about Knight, its license, and specifications can be found in the [knight-lang](https://github.com/knight-lang/knight-lang) repo.
+# Knight v3.1.1: Go Edition
+This is a [Knight 3.1.1](https://github.com/knight-lang/knight-lang) implementation in Go. More details about Knight, its license, and specifications can be found in the [knight-lang](https://github.com/knight-lang/knight-lang) repo.
 
 # Compiling
 Simply run `go build ./cmd/knight` to build it. You can then execute it via `./knight (-e 'expr' | -f filename) ...`.

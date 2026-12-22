@@ -49,7 +49,7 @@ func (l List) ToInt() (int, error) {
 // will return an error if the list contains elements which aren't convertible to strings, such as
 // `FnCall` and `Variable`s (which is only possible if `BLOCK` was used, eg `, BLOCK foo`).
 func (l List) ToString() (string, error) {
-	joined, err := l.Join(" ")
+	joined, err := l.Join("\n")
 	if err != nil {
 		return "", err
 	}
