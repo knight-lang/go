@@ -94,10 +94,11 @@ func init() {
 	rand.Seed(time.Now().UnixNano())
 
 	// Extension functions. (We have to add these here because including `eval` above would be a
-	// circular loop; I moved `system` and `use` out here to be consistent)
+	// circular loop; I moved the rest here to be consistent).
 	KnownFunctions['E'] = &Function{name: "EVAL", arity: 1, fn: eval}
 	KnownFunctions['`'] = &Function{name: "`", arity: 1, fn: system}
 	KnownFunctions['U'] = &Function{name: "USE", arity: 1, fn: use}
+	KnownFunctions['H'] = &Function{name: "HALT", arity: 1, fn: halt}
 }
 
 /**************************************************************************************************
@@ -1554,8 +1555,9 @@ func use(args []Value) (Value, error) {
 
 		// We've looped through every path and couldn't find it, that's an error.
 		return nil, fmt.Errorf("relative USE path couldn't be found: %q", filePath)
-	found:
 	}
+
+found:
 
 	// Read the file
 	programBytes, err := os.ReadFile(filePath)
@@ -1565,4 +1567,20 @@ func use(args []Value) (Value, error) {
 
 	// Now execute it like `EVAL`.
 	return Evaluate(string(programBytes))
+}
+
+
+// halt converts its argument to a string, and returns an `error` for that string; this lets
+// knight programs exit abnormally, instead of doing `; OUTPUT "..." : QUIT 1`.
+//
+// ## Examples
+//
+// HALT "oops" #=> runtime error: oops
+func halt(args []Value) (Value, error) {
+	errorMsg, err := executeToString(args[0])
+	if err != nil {
+		return nil, err
+	}
+
+	return nil, errors.New(errorMsg)
 }
